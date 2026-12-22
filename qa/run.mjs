@@ -18,7 +18,7 @@ const check = (name, ok, detail = "") => results.push({ name, ok: !!ok, detail: 
 const firstClose = async (q) => { if (await q.locator("#howto[open]").count()) await q.click("#howto-ok"); if (await q.evaluate(() => !!(window.Core && Core.coach && Core.coach.active()))) { await q.evaluate(() => { Core.coach.leave(); scrollTo(0, 0); }); await q.waitForTimeout(100); } }; // はじめての練習の吹き出しをやめてホームへ（sync-template の migrateFirstQa が足した）
 const G = createRequire(import.meta.url)(path.join(root, "data.js"));
 
-const PINS = "taigata-kamotsu:1:3.2,gentsuki-chuo:0:4.3,seikatsu:1:0.2.6,gentsuki-seikatsu:0:4.5.3,shasen:0:4.5.6,trailer-ippan:2:4.6.1,tokushu-kosoku:0:3.5.0,sanrin:0:5.0.6;futsu-chuo:1:1.0,bunri:0:1.0,junchu-kosoku:0:5.2.0,kinkyu-ippan:1:2.5.1,chugata-omo:1:4.0.3,kenin30:2:0.2.3,chugata-jin:0:5.1.3,ogata-bike:0:5.4.1;bike-kosoku:0:2.0,futsu-chuo:0:1.6,gentsuki-seikatsu:2:0.6.4,bunri-gentsuki:0:3.4.5,kinkyu-kosoku:1:5.0.3,gentsuki-kenin:1:1.2.5,kenin40:2:3.0.6,chugata-jin:1:5.3.2"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
+const PINS = "taigata-kamotsu:1:3.2,gentsuki-chuo:0:4.3,seikatsu:1:0.2.6,gentsuki-seikatsu:0:4.5.3,shasen:0:4.5.6,trailer-ippan:2:4.6.1,tokushu-kosoku:0:3.5.0,sanrin:0:5.0.6;futsu-chuo:1:1.0,bunri:0:1.0,junchu-kosoku:0:5.2.0,kinkyu-ippan:1:2.5.1,chugata-omo:1:4.0.3,kenin30:2:0.2.3,chugata-jin:0:5.1.3,ogata-bike:0:5.4.1;bunri:0:6.0,futsu-kosoku:1:1.3,junchu-kosoku:1:2.4.0,futsubike-chuo:2:5.1.4,ogata-bike:0:5.0.2,chugata-omo:0:4.2.0,gentsuki-kenin:1:1.5.3,chugata-jin:2:5.0.3"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
 // ---- 1. 問題の作り方（ブラウザを使わない）----
 // 道路交通法施行令の答え（ゲームとは別に書いた表。data.js の答えがこれと合うかを見る。2026-11-20 に e-Gov で読んだ。共有フォルダ games/hotei-sokudo-research.md）
 // 出典：e-Gov 道路交通法施行令 https://laws.e-gov.go.jp/law/335CO0000000270 第11条・第12条・第27条
@@ -95,10 +95,22 @@ const chugataSpeed = (q) => { const m = /総重量(\d+)kg・(?:最大)?積載(\d
   }
   check("今日の5問（やさしい2・ふつう2・むずかしい1、種類は重ねない）と上級（むずかしい3・今日のむずかしいと別）を3年分作れる", bad.length === 0, bad.slice(0, 5).join(","));
   check("2か月のうちに30種類が全部出る・前の日と同じ組の日が少ない", cover.size === 30 && sameAsPrev < 20, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
+  // 上級は前の日の上級の種類を出さない（2026-12-23 から。種類が足りない分だけ前の日の種類を使う）。過去の日（〜12-22）は作ったときのまま。game-fun の「前の日の上級と同じ種類」の見張り
+  {
+    const K = G.kindsOf(2, "2026-12-23").length, allow = Math.max(0, 7 - K), dh0 = Date.parse("2026-12-23");
+    let prevK = null, worst = 0, same = 0, total = 0;
+    for (let i = 0; i < 365; i++) {
+      const d = new Date(dh0 + i * 864e5).toISOString().slice(0, 10), ks = G.hardTags(d).map((t) => t.split("|")[0]);
+      if (prevK) { const c = ks.filter((k) => prevK.includes(k)).length; worst = Math.max(worst, c); same += c; total += 3; }
+      prevK = ks;
+    }
+    check(`上級（2026-12-23 から）は前の日の上級と同じ種類が1日に${allow}つまで（むずかしい種類 ${K} 個。重なったのは ${same}/${total}）`, worst <= allow, `最大${worst}`);
+    check("上級（〜2026-12-22）は作ったときのまま（直した決まりは明日以降の日から）", G.hardTags("2026-12-22").join(" ") === "chugata-omo|2026-12-22:h0 gentsuki-kenin|2026-12-22:h1 chugata-jin|2026-12-22:h2", G.hardTags("2026-12-22").join(" "));
+  }
   // 過去の日の問題が変わらない（data.js を直したときの見張り。値は 2026-11-20 に作ったもの）
   // 1問目だけでなく、いくつかの日の5問と上級3問の全部（種類と言い方・選び肢の印）を見る（種類や言い方を足すと、全部の日の問題が変わるため。shigaisen-yomi #1 の CodeRabbit）
-  const snap = ["2026-11-20", "2026-11-21", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
-  check("過去の日（2026-11-20・11-21・2027-01-01）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  const snap = ["2026-11-20", "2026-11-21", "2026-12-22"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
+  check("過去の日（2026-11-20・11-21・12-22）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
 }
 
 // ---- 2. ファイルの中身 ----
